@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EMPTY_PRONO, normalizePronoData } from "@/lib/logic";
 
@@ -43,10 +44,12 @@ export async function PUT(
     return NextResponse.json({ error: "Données trop volumineuses" }, { status: 413 });
   }
 
+  const json = data as unknown as Prisma.InputJsonValue;
+
   const prono = await prisma.prono.upsert({
     where: { slug },
-    create: { slug, data },
-    update: { data },
+    create: { slug, data: json },
+    update: { data: json },
   });
 
   return NextResponse.json({ ok: true, updatedAt: prono.updatedAt });

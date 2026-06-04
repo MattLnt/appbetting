@@ -10,18 +10,33 @@ import {
 } from "@/lib/logic";
 
 type Side = "h" | "a";
+type View = "grid" | "list";
 
 interface Props {
   slug: string;
   initial: PronoData;
 }
 
+const VENUE_BY_K = Object.fromEntries(VENUES.map((v) => [v.k, v]));
+
+function phaseLabelOf(dateKey: string): string {
+  const c = COL_OF[dateKey];
+  const p = PHASES.find((p) => c >= COL_OF[p.from] && c <= COL_OF[p.to]);
+  return p && !p.rest ? p.label : "";
+}
+
 export default function Board({ slug, initial }: Props) {
   const [state, setState] = useState<PronoData>(initial);
+  const [view, setView] = useState<View>("grid");
   const [saveMsg, setSaveMsg] = useState("");
   const [saveOk, setSaveOk] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstRender = useRef(true);
+
+  /* défaut : liste sur petit écran (une seule fois, au montage) */
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 640px)").matches) setView("list");
+  }, []);
 
   /* ---------- sauvegarde debounced ---------- */
   useEffect(() => {
@@ -71,6 +86,8 @@ export default function Board({ slug, initial }: Props) {
     return idx;
   }, []);
 
+  const handlers = { state, setScore, setTeam, setPen };
+
   return (
     <>
       <header className="board-header">
@@ -82,79 +99,75 @@ export default function Board({ slug, initial }: Props) {
         </div>
         <div className="toolbar">
           <span id="saveState" className={saveOk ? "ok" : ""}>{saveMsg}</span>
+          <div className="viewtoggle">
+            <button type="button" className={view === "list" ? "on" : ""} onClick={() => setView("list")}>Liste</button>
+            <button type="button" className={view === "grid" ? "on" : ""} onClick={() => setView("grid")}>Grille</button>
+          </div>
           <button type="button" onClick={resetAll}>Réinitialiser</button>
         </div>
       </header>
 
-      <div className="wrap">
-        <div className="board">
-          {/* coin + bandeaux de phase */}
-          <div className="corner">Calendrier<br />des matches</div>
-          {PHASES.map((p) => (
-            <div
-              key={p.id}
-              className={"phase" + (p.rest ? " rest" : "")}
-              style={{
-                gridColumn: `${COL_OF[p.from]} / ${COL_OF[p.to] + 1}`,
-                background: p.rest ? undefined : p.c,
-              }}
-            >
-              {p.rest ? "Repos" : p.label}
-            </div>
-          ))}
-          {/* en-têtes de jours */}
-          {DATES.map((d) => (
-            <div
-              key={d.key}
-              className={"dayhead" + (REST_DAYS.has(d.key) ? " rest" : "")}
-              style={{ gridColumn: COL_OF[d.key] }}
-            >
-              <span className="dw">{d.dow}</span>
-              <span className="dn">{d.day}</span>
-              <span className="dm">{d.month}</span>
-            </div>
-          ))}
-          {/* lignes villes */}
-          {VENUES.map((v, vi) => {
-            const row = vi + 3;
-            return (
-              <Row key={v.k}>
-                <div
-                  className="venue"
-                  style={{ gridRow: row, gridColumn: 1, ["--zone" as string]: ZONES[v.zone].cssVar }}
-                >
-                  <b>{v.name}</b>
-                  <i>{ZONES[v.zone].label} · {v.utc}</i>
-                </div>
-                {DATES.map((d) => {
-                  const m = byCell[v.k + "|" + d.key];
-                  if (!m) {
+      {view === "grid" ? (
+        <div className="wrap">
+          <div className="board">
+            <div className="corner">Calendrier<br />des matches</div>
+            {PHASES.map((p) => (
+              <div
+                key={p.id}
+                className={"phase" + (p.rest ? " rest" : "")}
+                style={{
+                  gridColumn: `${COL_OF[p.from]} / ${COL_OF[p.to] + 1}`,
+                  background: p.rest ? undefined : p.c,
+                }}
+              >
+                {p.rest ? "Repos" : p.label}
+              </div>
+            ))}
+            {DATES.map((d) => (
+              <div
+                key={d.key}
+                className={"dayhead" + (REST_DAYS.has(d.key) ? " rest" : "")}
+                style={{ gridColumn: COL_OF[d.key] }}
+              >
+                <span className="dw">{d.dow}</span>
+                <span className="dn">{d.day}</span>
+                <span className="dm">{d.month}</span>
+              </div>
+            ))}
+            {VENUES.map((v, vi) => {
+              const row = vi + 3;
+              return (
+                <Row key={v.k}>
+                  <div
+                    className="venue"
+                    style={{ gridRow: row, gridColumn: 1, ["--zone" as string]: ZONES[v.zone].cssVar }}
+                  >
+                    <b>{v.name}</b>
+                    <i>{ZONES[v.zone].label} · {v.utc}</i>
+                  </div>
+                  {DATES.map((d) => {
+                    const m = byCell[v.k + "|" + d.key];
+                    if (!m) {
+                      return (
+                        <div
+                          key={d.key}
+                          className={"slot" + (REST_DAYS.has(d.key) ? " rest" : "")}
+                          style={{ gridRow: row, gridColumn: COL_OF[d.key] }}
+                        />
+                      );
+                    }
                     return (
-                      <div
-                        key={d.key}
-                        className={"slot" + (REST_DAYS.has(d.key) ? " rest" : "")}
-                        style={{ gridRow: row, gridColumn: COL_OF[d.key] }}
-                      />
+                      <MatchCell key={d.key} m={m} row={row} col={COL_OF[d.key]} {...handlers} />
                     );
-                  }
-                  return (
-                    <MatchCell
-                      key={d.key}
-                      m={m}
-                      row={row}
-                      col={COL_OF[d.key]}
-                      state={state}
-                      setScore={setScore}
-                      setTeam={setTeam}
-                      setPen={setPen}
-                    />
-                  );
-                })}
-              </Row>
-            );
-          })}
+                  })}
+                </Row>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      ) : (
+        <ListView {...handlers} />
+      )}
 
       <div className="note">
         Classements en direct calculés à partir des scores saisis · <em>vert</em> = qualifié (top 2) ·{" "}
@@ -180,22 +193,122 @@ export default function Board({ slug, initial }: Props) {
   );
 }
 
-/* passthrough : ne crée aucun nœud DOM, les cellules restent
-   enfants directs de la grille CSS */
+/* passthrough : ne crée aucun nœud DOM */
 function Row({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-/* ============================================================ */
-
-function MatchCell({
-  m, row, col, state, setScore, setTeam, setPen,
-}: {
-  m: Match; row: number; col: number; state: PronoData;
+interface CellHandlers {
+  state: PronoData;
   setScore: (key: string, val: string) => void;
   setTeam: (key: string, val: string) => void;
   setPen: (n: number, side: Side) => void;
-}) {
+}
+
+/* ============================================================
+   VUE LISTE (mobile) — un jour = une section, un match = une carte
+   ============================================================ */
+
+function ListView(h: CellHandlers) {
+  const days = useMemo(() => {
+    const byDate: Record<string, Match[]> = {};
+    MATCHES.forEach((m) => { (byDate[m.date] ??= []).push(m); });
+    Object.values(byDate).forEach((arr) => arr.sort((a, b) => a.time.localeCompare(b.time) || a.n - b.n));
+    return DATES.filter((d) => byDate[d.key]).map((d) => ({ d, matches: byDate[d.key] }));
+  }, []);
+
+  return (
+    <div className="list">
+      {days.map(({ d, matches }) => (
+        <section key={d.key}>
+          <h2 className="lday">
+            {d.dow} {d.day} {d.month}
+            <i>{phaseLabelOf(d.key)}</i>
+          </h2>
+          {matches.map((m) => <ListMatch key={m.n} m={m} {...h} />)}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function ListMatch({ m, state, setScore, setTeam, setPen }: { m: Match } & CellHandlers) {
+  const isKO = m.phase !== "G";
+  const color = isKO ? PHASE_COLOR[m.phase as Exclude<typeof m.phase, "G">] : `var(--g${m.group})`;
+  const darkBadge = isKO ? !PHASE_LITE.has(m.phase) : !LITE_GROUPS.has(m.group!);
+
+  const a = state.scores[m.n + "h"] ?? "";
+  const b = state.scores[m.n + "a"] ?? "";
+  const tied = a !== "" && b !== "" && +a === +b;
+  const w = isKO
+    ? koWinner(m.n, state)
+    : a !== "" && b !== "" ? (+a > +b ? "h" : +b > +a ? "a" : null) : null;
+
+  return (
+    <div
+      className={"lmatch" + (darkBadge ? " dkbadge" : "") + (isKO && tied ? " tied" : "")}
+      style={{ ["--mc" as string]: color }}
+    >
+      <div className="lhead">
+        <span className="lbadge">{isKO ? m.n : `Gr. ${m.group}`}</span>
+        <span>{VENUE_BY_K[m.venue].name}</span>
+        <span className="ltime" title={`Heure de l'Est : ${m.et}`}>{m.time}</span>
+      </div>
+      {(["h", "a"] as Side[]).map((side) => {
+        const key = m.n + side;
+        const label = side === "h" ? m.home : m.away;
+        const manual = state.teams[key] ?? "";
+        const auto = isKO && !manual ? teamOf(m.n, side, state) : "";
+        const win = w === side;
+        const shown = manual || auto;
+        return (
+          <div key={side} className={"lrow" + (win ? " win" : "")}>
+            {isKO ? (
+              <input
+                className={"lteamin" + (!manual && auto ? " auto" : "")}
+                type="text"
+                maxLength={12}
+                list="dl-teams"
+                placeholder={label}
+                value={shown}
+                onChange={(e) => setTeam(key, e.target.value)}
+              />
+            ) : (
+              <span className="lteam">
+                {label}<small>{NAME_BY_CODE[label] || ""}</small>
+              </span>
+            )}
+            {isKO && (
+              <button
+                type="button"
+                className={"pwin" + (tied && state.pens[String(m.n)] === side ? " on" : "")}
+                title="Vainqueur aux tirs au but"
+                onClick={() => setPen(m.n, side)}
+              />
+            )}
+            <input
+              className="lscore"
+              type="number"
+              min={0}
+              max={99}
+              inputMode="numeric"
+              value={state.scores[key] ?? ""}
+              onChange={(e) => setScore(key, e.target.value)}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ============================================================
+   VUE GRILLE (poster)
+   ============================================================ */
+
+function MatchCell({
+  m, row, col, state, setScore, setTeam, setPen,
+}: { m: Match; row: number; col: number } & CellHandlers) {
   const isKO = m.phase !== "G";
   const color = isKO ? PHASE_COLOR[m.phase as Exclude<typeof m.phase, "G">] : `var(--g${m.group})`;
   const lite = isKO ? PHASE_LITE.has(m.phase) : LITE_GROUPS.has(m.group!);
